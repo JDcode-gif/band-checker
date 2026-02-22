@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Band Checker</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0f0f0f;
+      color: #eee;
+      padding: 20px;
+      min-height: 100vh;
+    }
+    h1 { font-size: 1.3rem; margin-bottom: 18px; color: #fff; }
+    .input-row {
+      display: flex; gap: 8px; margin-bottom: 14px;
+    }
+    input {
+      flex: 1;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid #333;
+      background: #1e1e1e;
+      color: #fff;
+      font-size: 1rem;
+    }
+    button {
+      padding: 12px 18px;
+      border-radius: 10px;
+      border: none;
+      background: #6c63ff;
+      color: #fff;
+      font-size: 0.95rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:active { opacity: 0.8; }
+    .paste-btn {
+      background: #333;
+      margin-bottom: 14px;
+      width: 100%;
+      padding: 12px;
+    }
+    .card {
+      background: #1a1a1a;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+      border: 1px solid #2a2a2a;
+    }
+    .card h2 { font-size: 1rem; margin-bottom: 8px; }
+    .status { font-size: 0.95rem; line-height: 1.5; }
+    .found    { color: #4ade80; }
+    .notfound { color: #f87171; }
+    .warning  { color: #facc15; }
+    .report-text {
+      font-size: 0.9rem;
+      line-height: 1.6;
+      color: #ccc;
+      white-space: pre-wrap;
+    }
+    .loader {
+      display: inline-block;
+      width: 16px; height: 16px;
+      border: 2px solid #555;
+      border-top-color: #6c63ff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .config-section {
+      background: #111;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 18px;
+      border: 1px solid #222;
+    }
+    .config-section label {
+      font-size: 0.8rem;
+      color: #888;
+      display: block;
+      margin-bottom: 4px;
+      margin-top: 10px;
+    }
+    .config-section input {
+      font-size: 0.85rem;
+      padding: 8px 10px;
+    }
+    details summary {
+      cursor: pointer;
+      font-size: 0.9rem;
+      color: #888;
+      margin-bottom: 8px;
+    }
+    .copy-badge {
+      display: inline-block;
+      background: #6c63ff33;
+      color: #a78bfa;
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 0.78rem;
+      margin-left: 8px;
+    }
+    .links a {
+      display: inline-block;
+      margin-top: 8px;
+      margin-right: 10px;
+      color: #818cf8;
+      text-decoration: none;
+      font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+
+<h1>🎸 Band Checker</h1>
+
+<!-- Config (collapsible) -->
+<details>
+  <summary>⚙️ Settings (tap to expand)</summary>
+  <div class="config-section">
+    <label>MEGA Email</label>
+    <input type="email" id="megaEmail" placeholder="you@example.com" />
+    <label>MEGA Password</label>
+    <input type="password" id="megaPass" placeholder="••••••••" />
+    <label>Perplexity API Key</label>
+    <input type="text" id="pplxKey" placeholder="pplx-..." />
+    <p style="font-size:0.75rem;color:#555;margin-top:8px;">
+      Settings are saved locally on your device only.
+    </p>
+    <button onclick="saveConfig()" style="margin-top:10px;width:100%;">💾 Save Settings</button>
+  </div>
+</details>
+
+<!-- Input -->
+<div class="input-row">
+  <input type="text" id="nameInput" placeholder="Band / artist name..." />
+  <button onclick="runCheck()">🔍 Check</button>
+</div>
+<button class="paste-btn" onclick="pasteFromClipboard()">📋 Paste from Clipboard</button>
+
+<!-- MEGA Result -->
+<div class="card" id="megaCard" style="display:none">
+  <h2>📁 MEGA Folder</h2>
+  <div class="status" id="megaStatus"></div>
+</div>
+
+<!-- Social Report -->
+<div class="card" id="reportCard" style="display:none">
+  <h2>📊 Social Media Report <span class="copy-badge" id="nameBadge"></span></h2>
+  <div class="report-text" id="reportText"></div>
+  <div class="links" id="socialLinks"></div>
+</div>
+
+<script src="https://mega.js.org/bundle.js"></script>
+<script>
+  // ── Load saved config ──────────────────────────────────────────────
+  window.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('megaEmail').value = localStorage.getItem('megaEmail') || '';
+    document.getElementById('megaPass').value  = localStorage.getItem('megaPass')  || '';
+    document.getElementById('pplxKey').value   = localStorage.getItem('pplxKey')   || '';
+  });
+
+  function saveConfig() {
+    localStorage.setItem('megaEmail', document.getElementById('megaEmail').value.trim());
+    localStorage.setItem('megaPass',  document.getElementById('megaPass').value.trim());
+    localStorage.setItem('pplxKey',   document.getElementById('pplxKey').value.trim());
+    alert('✅ Settings saved!');
+  }
+
+  // ── Paste from clipboard ───────────────────────────────────────────
+  async function pasteFromClipboard() {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        document.getElementById('nameInput').value = text.trim();
+      } else {
+        alert('Clipboard is empty. Copy a name first.');
+      }
+    } catch (e) {
+      alert('Could not read clipboard. Please paste manually (long-press → Paste).');
+    }
+  }
+
+  // ── Main check ────────────────────────────────────────────────────
+  async function runCheck() {
+    const name = document.getElementById('nameInput').value.trim();
+    if (!name) { alert('Enter or paste a name first.'); return; }
+
+    // Copy name to clipboard
+    try { await navigator.clipboard.writeText(name); } catch(e) {}
+
+    document.getElementById('nameBadge').textContent = name;
+    document.getElementById('megaCard').style.display   = 'block';
+    document.getElementById('reportCard').style.display = 'block';
+    document.getElementById('megaStatus').innerHTML  = '<span class="loader"></span> Checking MEGA...';
+    document.getElementById('reportText').innerHTML  = '<span class="loader"></span> Generating report...';
+    document.getElementById('socialLinks').innerHTML = '';
+
+    // Run both checks in parallel
+    checkMega(name);
+    getReport(name);
+  }
+
+  // ── MEGA check via megajs ─────────────────────────────────────────
+  async function checkMega(name) {
+    const email = localStorage.getItem('megaEmail');
+    const pass  = localStorage.getItem('megaPass');
+    const el    = document.getElementById('megaStatus');
+
+    if (!email || !pass) {
+      el.innerHTML = '<span class="warning">⚠️ Add your MEGA credentials in Settings first.</span>';
+      return;
+    }
+
+    try {
+      const { Storage } = window.mega;
+      const storage = new Storage({ email, password: pass });
+      await new Promise((res, rej) => {
+        storage.on('ready', res);
+        storage.on('error', rej);
+      });
+
+      // Search root folders
+      const root = storage.root;
+      const children = Object.values(storage.files).filter(f => f.parent === root && f.directory);
+      const match = children.find(f => f.name.toLowerCase() === name.toLowerCase());
+
+      if (match) {
+        el.innerHTML = `<span class="found">✅ Folder "<strong>${match.name}</strong>" found in your MEGA!</span>`;
+      } else {
+        // Deep search across all folders
+        const anyMatch = Object.values(storage.files).find(
+          f => f.directory && f.name.toLowerCase() === name.toLowerCase()
+        );
+        if (anyMatch) {
+          el.innerHTML = `<span class="found">✅ Folder "<strong>${anyMatch.name}</strong>" found (nested) in your MEGA.</span>`;
+        } else {
+          el.innerHTML = `<span class="notfound">❌ No folder named "<strong>${name}</strong>" in your MEGA.</span>`;
+        }
+      }
+      storage.close();
+    } catch (err) {
+      el.innerHTML = `<span class="warning">⚠️ MEGA error: ${err.message || err}</span>`;
+    }
+  }
+
+  // ── Perplexity AI report ──────────────────────────────────────────
+  async function getReport(name) {
+    const apiKey = localStorage.getItem('pplxKey');
+    const el     = document.getElementById('reportText');
+    const links  = document.getElementById('socialLinks');
+
+    // Always show quick links
+    const igHandle  = name.replace(/s+/g, '').toLowerCase();
+    const tikHandle = name.replace(/s+/g, '').toLowerCase();
+    links.innerHTML = `
+      <a href="https://www.instagram.com/${igHandle}/" target="_blank">📸 Instagram</a>
+      <a href="https://www.tiktok.com/@${tikHandle}" target="_blank">🎵 TikTok</a>
+      <a href="https://www.google.com/search?q=${encodeURIComponent(name + ' band instagram tiktok')}" target="_blank">🔎 Google</a>
+    `;
+
+    if (!apiKey) {
+      el.textContent = 'No Perplexity API key set — use the links below to find social profiles.';
+      return;
+    }
+
+    try {
+      const response = await fetch('https://api.perplexity.ai/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: 'sonar',
+          messages: [{
+            role: 'user',
+            content: `Give me a short 6-sentence social media report on the band or artist "${name}". Include: their Instagram handle and approximate follower count, their TikTok handle and approximate follower/like count, their music genre, and any recent notable activity or viral moments. Be concise and factual.`
+          }],
+          max_tokens: 350
+        })
+      });
+
+      if (!response.ok) throw new Error(`API error ${response.status}`);
+      const data = await response.json();
+      el.textContent = data.choices[0].message.content;
+    } catch (err) {
+      el.textContent = `Could not generate report: ${err.message}`;
+    }
+  }
+</script>
+</body>
+</html>
